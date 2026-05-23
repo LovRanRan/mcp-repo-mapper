@@ -1,7 +1,12 @@
 import pytest
 from pydantic import ValidationError
 
-from mcp_repo_mapper.models import EntryPointCandidate, FileEntry, RepoScanResult
+from mcp_repo_mapper.models import (
+    DependencyGraph,
+    EntryPointCandidate,
+    FileEntry,
+    RepoScanResult,
+)
 
 
 def test_repo_scan_result_model() -> None:
@@ -10,6 +15,8 @@ def test_repo_scan_result_model() -> None:
         files=[FileEntry(path="app/main.py", kind="file")],
         languages=[],
         entry_points=[EntryPointCandidate(path="app/main.py", kind="python_main", confidence=0.9)],
+        dependency_graph=DependencyGraph(nodes=[], edges=[]),
+        frameworks=[],
     )
 
     assert result.root == "/repo"

@@ -20,8 +20,31 @@ class EntryPointCandidate(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
+class DependencyEdge(BaseModel):
+    source: str
+    target: str
+    import_type: Literal["import", "from_import"]
+
+
+class DependencyGraph(BaseModel):
+    nodes: list[str]
+    edges: list[DependencyEdge]
+
+
+class CircularDependency(BaseModel):
+    cycle: list[str]
+
+
+class DetectedFramework(BaseModel):
+    name: str
+    evidence: list[str]
+    confidence: float = Field(ge=0.0, le=1.0)
+
+
 class RepoScanResult(BaseModel):
     root: str
     files: list[FileEntry]
     languages: list[LanguageBreakdown]
     entry_points: list[EntryPointCandidate]
+    dependency_graph: DependencyGraph
+    frameworks: list[DetectedFramework]

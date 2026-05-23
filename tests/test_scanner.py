@@ -1,6 +1,12 @@
 from pathlib import Path
 
-from mcp_repo_mapper.scanner import detect_language, scan_local_repo
+from mcp_repo_mapper.models import DependencyEdge, DependencyGraph
+from mcp_repo_mapper.scanner import (
+    detect_language,
+    find_cycles,
+    module_name_from_path,
+    scan_local_repo,
+)
 
 
 def test_detect_language_for_known_suffix() -> None:
@@ -125,3 +131,164 @@ def test_scan_local_repo_handles_mixed_python_node_repo(tmp_path: Path) -> None:
     assert ("backend/server.py", "fastapi") in entry_points
     assert ("package.json", "package_script") in entry_points
     assert ("Dockerfile", "docker_cmd") in entry_points
+
+
+def test_module_name_from_path_for_regular_module() -> None:
+    assert (
+        module_name_from_path(Path("app/services/user_service.py"))
+        == "app.services.user_service"
+    )
+
+
+def test_module_name_from_path_for_package_init() -> None:
+    assert module_name_from_path(Path("app/__init__.py")) == "app"
+
+
+def test_scan_local_repo_builds_python_dependency_graph(tmp_path: Path) -> None:
+    (tmp_path / "app" / "services").mkdir(parents=True)
+    (tmp_path / "app" / "main.py").write_text(
+        "from app.services import user_service\n"
+    )
+    (tmp_path / "app" / "services" / "user_service.py").write_text(
+        "def create_user() -> None:\n"
+        "    return None\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    edges = {
+        (edge.source, edge.target, edge.import_type)
+        for edge in result.dependency_graph.edges
+    }
+    assert ("app.main", "app.services.user_service", "from_import") in edges
+
+
+def test_scan_local_repo_dependency_graph_ignores_external_imports(tmp_path: Path) -> None:
+    (tmp_path / "app" / "services").mkdir(parents=True)
+    (tmp_path / "app" / "main.py").write_text(
+        "import fastapi\n"
+        "import app.services.user_service\n"
+    )
+    (tmp_path / "app" / "services" / "user_service.py").write_text(
+        "def create_user() -> None:\n"
+        "    return None\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    edges = {
+        (edge.source, edge.target, edge.import_type)
+        for edge in result.dependency_graph.edges
+    }
+    assert ("app.main", "app.services.user_service", "import") in edges
+    assert all(edge.target != "fastapi" for edge in result.dependency_graph.edges)
+
+
+def test_scan_local_repo_dependency_graph_resolves_relative_imports(tmp_path: Path) -> None:
+    (tmp_path / "app" / "services").mkdir(parents=True)
+    (tmp_path / "app" / "__init__.py").write_text("")
+    (tmp_path / "app" / "main.py").write_text(
+        "from .services import user_service\n"
+    )
+    (tmp_path / "app" / "services" / "__init__.py").write_text("")
+    (tmp_path / "app" / "services" / "user_service.py").write_text(
+        "def create_user() -> None:\n"
+        "    return None\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    edges = {
+        (edge.source, edge.target, edge.import_type)
+        for edge in result.dependency_graph.edges
+    }
+    assert ("app.main", "app.services.user_service", "from_import") in edges
+
+
+def test_find_cycles_detects_two_node_cycle() -> None:
+    graph = DependencyGraph(
+        nodes=["app.a", "app.b"],
+        edges=[
+            DependencyEdge(source="app.a", target="app.b", import_type="import"),
+            DependencyEdge(source="app.b", target="app.a", import_type="import"),
+        ],
+    )
+
+    cycles = find_cycles(graph)
+
+    assert [cycle.cycle for cycle in cycles] == [["app.a", "app.b", "app.a"]]
+
+
+def test_find_cycles_deduplicates_three_node_cycle() -> None:
+    graph = DependencyGraph(
+        nodes=["app.a", "app.b", "app.c"],
+        edges=[
+            DependencyEdge(source="app.a", target="app.b", import_type="import"),
+            DependencyEdge(source="app.b", target="app.c", import_type="import"),
+            DependencyEdge(source="app.c", target="app.a", import_type="import"),
+        ],
+    )
+
+    cycles = find_cycles(graph)
+
+    assert len(cycles) == 1
+    assert set(cycles[0].cycle[:-1]) == {"app.a", "app.b", "app.c"}
+    assert cycles[0].cycle[0] == cycles[0].cycle[-1]
+
+
+def test_scan_local_repo_detects_fastapi_framework(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text(
+        "from fastapi import FastAPI\n\napp = FastAPI()\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    frameworks = {framework.name for framework in result.frameworks}
+    assert "FastAPI" in frameworks
+
+
+def test_scan_local_repo_detects_flask_framework(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text(
+        "from flask import Flask\n\napp = Flask(__name__)\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    frameworks = {framework.name for framework in result.frameworks}
+    assert "Flask" in frameworks
+
+
+def test_scan_local_repo_detects_django_framework(tmp_path: Path) -> None:
+    (tmp_path / "manage.py").write_text(
+        "import os\n"
+        "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'demo.settings')\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    frameworks = {framework.name for framework in result.frameworks}
+    assert "Django" in frameworks
+
+
+def test_scan_local_repo_detects_express_framework(tmp_path: Path) -> None:
+    (tmp_path / "server.js").write_text(
+        "const express = require('express')\n"
+        "const app = express()\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    frameworks = {framework.name for framework in result.frameworks}
+    assert "Express" in frameworks
+
+
+def test_scan_local_repo_detects_spring_framework(tmp_path: Path) -> None:
+    (tmp_path / "Application.java").write_text(
+        "@SpringBootApplication\n"
+        "public class Application {}\n"
+    )
+
+    result = scan_local_repo(str(tmp_path))
+
+    frameworks = {framework.name for framework in result.frameworks}
+    assert "Spring" in frameworks
