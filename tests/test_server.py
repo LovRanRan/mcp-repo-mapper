@@ -10,6 +10,7 @@ from mcp_repo_mapper.server import (
     find_entry_points,
     health,
     language_breakdown,
+    main,
     mcp,
     repo_hash_for_path,
     scan_repo,
@@ -18,6 +19,19 @@ from mcp_repo_mapper.server import (
 
 def test_health_returns_ok() -> None:
     assert health() == "ok"
+
+
+def test_main_runs_stdio_transport(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(**kwargs: object) -> None:
+        calls.append(kwargs)
+
+    monkeypatch.setattr(mcp, "run", fake_run)
+
+    main()
+
+    assert calls == [{"transport": "stdio"}]
 
 
 def test_scan_repo_tool_returns_scan_result(tmp_path: Path) -> None:

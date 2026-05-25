@@ -68,7 +68,7 @@ def find_entry_points(path: str) -> list[EntryPointCandidate]:
 
 
 def main() -> None:
-    mcp.run()
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.LovRanRan/mcp-repo-mapper",
+  "title": "MCP Repo Mapper",
+  "description": "Deterministic repository structure mapping for onboarding agents.",
+  "repository": {
+    "url": "https://github.com/LovRanRan/mcp-repo-mapper",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mcp-repo-mapper",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
